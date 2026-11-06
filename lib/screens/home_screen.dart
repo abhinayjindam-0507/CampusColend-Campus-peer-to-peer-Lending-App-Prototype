@@ -4,6 +4,7 @@ import '../constants/fonts.dart';
 import '../constants/palette.dart';
 import '../models/campus_item.dart';
 import '../models/rental.dart';
+import '../models/safe_hub.dart';
 import 'active_rental_screen.dart';
 import 'add_item_dialog.dart';
 import 'handover_sheet.dart';
@@ -19,6 +20,8 @@ class CleanHomeScreen extends StatefulWidget {
 class _CleanHomeScreenState extends State<CleanHomeScreen> {
   String _selectedCategory = 'All';
   String _searchQuery = '';
+  int _selectedHubIndex = 0;
+  bool _simulateInsideSafeHub = true;
 
   // Active borrow session (starts with default demo session matching the approved UI)
   RentalSession? _activeSession = RentalSession(
@@ -59,7 +62,8 @@ class _CleanHomeScreenState extends State<CleanHomeScreen> {
       const CampusItem(
         id: 'CC-101',
         title: 'Sony Alpha DSLR Kit',
-        description: 'Includes 18-55mm lens, 64GB Extreme SD card, and battery charger. Ideal for college tech fest & media club.',
+        description:
+            'Includes 18-55mm lens, 64GB Extreme SD card, and battery charger. Ideal for college tech fest & media club.',
         ownerName: 'Rohan K. (CSE 3rd Yr)',
         ownerRollNo: '2451-23-733-042',
         ownerDepartment: 'Computer Science',
@@ -76,7 +80,8 @@ class _CleanHomeScreenState extends State<CleanHomeScreen> {
       const CampusItem(
         id: 'CC-102',
         title: 'Casio Scientific Calc',
-        description: 'Casio fx-991EX ClassWiz with 552 functions. Permitted for semester exams and lab evaluations.',
+        description:
+            'Casio fx-991EX ClassWiz with 552 functions. Permitted for semester exams and lab evaluations.',
         ownerName: 'Ananya S. (IT 2nd Yr)',
         ownerRollNo: '2451-24-737-018',
         ownerDepartment: 'Information Technology',
@@ -94,7 +99,8 @@ class _CleanHomeScreenState extends State<CleanHomeScreen> {
       const CampusItem(
         id: 'CC-103',
         title: 'Raspberry Pi 5 IoT Kit',
-        description: '8GB RAM model with camera module v3, breadboard, jumpers, and 64GB pre-flashed Raspbian OS.',
+        description:
+            '8GB RAM model with camera module v3, breadboard, jumpers, and 64GB pre-flashed Raspbian OS.',
         ownerName: 'Karthik V. (ECE 4th Yr)',
         ownerRollNo: '2451-22-735-089',
         ownerDepartment: 'ECE Department',
@@ -111,7 +117,8 @@ class _CleanHomeScreenState extends State<CleanHomeScreen> {
       const CampusItem(
         id: 'CC-104',
         title: 'Apple USB-C 70W Adapter',
-        description: 'Original Apple 70W fast charging power adapter with braided 2m USB-C cable for laptops & tablets.',
+        description:
+            'Original Apple 70W fast charging power adapter with braided 2m USB-C cable for laptops & tablets.',
         ownerName: 'Sneha M. (IT 3rd Yr)',
         ownerRollNo: '2451-23-737-055',
         ownerDepartment: 'Information Technology',
@@ -129,7 +136,8 @@ class _CleanHomeScreenState extends State<CleanHomeScreen> {
       const CampusItem(
         id: 'CC-105',
         title: 'Arduino Sensor Mega Kit',
-        description: 'Complete 37 sensor modules including ultrasonic, DHT22, gyro, OLED display, and relay boards.',
+        description:
+            'Complete 37 sensor modules including ultrasonic, DHT22, gyro, OLED display, and relay boards.',
         ownerName: 'Vikram P. (EEE 3rd Yr)',
         ownerRollNo: '2451-23-734-031',
         ownerDepartment: 'Electrical Engineering',
@@ -180,7 +188,7 @@ class _CleanHomeScreenState extends State<CleanHomeScreen> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      '500m Urgent Broadcast sent for "$gear"! Pinging 47 peers at MVSR.',
+                      '500m Urgent Broadcast active for "$gear"! Scanning 47 MVSR peers.',
                       style: AppFonts.body(size: 13, color: Colors.white, weight: FontWeight.w600),
                     ),
                   ),
@@ -216,6 +224,7 @@ class _CleanHomeScreenState extends State<CleanHomeScreen> {
       ),
       builder: (_) => SecureHandoverSheet(
         item: item,
+        initialSimulateInsideSafeHub: _simulateInsideSafeHub,
         onHandoverCompleted: (session) {
           setState(() {
             _activeSession = session;
@@ -254,6 +263,8 @@ class _CleanHomeScreenState extends State<CleanHomeScreen> {
           item.category.toLowerCase().contains(_searchQuery.toLowerCase());
       return matchesCategory && matchesSearch;
     }).toList();
+
+    final activeHub = SafeHub.mvsrHubs[_selectedHubIndex];
 
     return Scaffold(
       body: Stack(
@@ -452,25 +463,163 @@ class _CleanHomeScreenState extends State<CleanHomeScreen> {
                   ),
                 ),
 
-                // 4. Safe Hubs Banner / Status
+                // 4. Interactive Campus Safe Hub Radar Banner
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
-                        color: AppPalette.indigoSoft,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(color: AppPalette.primaryIndigo.withValues(alpha: 0.15)),
+                        color: AppPalette.surfaceWhite,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: AppPalette.borderLight),
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.02),
+                            blurRadius: 10,
+                            offset: const Offset(0, 4),
+                          ),
+                        ],
                       ),
-                      child: Row(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Icon(Icons.shield_outlined, size: 18, color: AppPalette.primaryIndigo),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              'Safe Hub Enclave Active: Central Library, IT Lobby & Innovation Desk',
-                              style: AppFonts.body(size: 11.5, weight: FontWeight.w600, color: AppPalette.primaryIndigo),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Row(
+                                children: [
+                                  Container(
+                                    width: 8,
+                                    height: 8,
+                                    decoration: BoxDecoration(
+                                      color: _simulateInsideSafeHub
+                                          ? AppPalette.trustEmerald
+                                          : AppPalette.coralUrgent,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    'CAMPUS SAFE HUB RADAR',
+                                    style: AppFonts.monoBadge(
+                                      size: 10.5,
+                                      color: _simulateInsideSafeHub
+                                          ? AppPalette.emeraldDark
+                                          : AppPalette.coralUrgent,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              // Live Geofence Simulator Toggle
+                              InkWell(
+                                onTap: () {
+                                  setState(() {
+                                    _simulateInsideSafeHub = !_simulateInsideSafeHub;
+                                  });
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      duration: const Duration(milliseconds: 1400),
+                                      backgroundColor: _simulateInsideSafeHub
+                                          ? AppPalette.emeraldDark
+                                          : AppPalette.coralUrgent,
+                                      behavior: SnackBarBehavior.floating,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      content: Text(
+                                        _simulateInsideSafeHub
+                                            ? 'GPS Simulation: Inside Safe Hub (18m ≤ 75m threshold)'
+                                            : 'GPS Simulation: Outside Safe Hub (114m > 75m threshold)',
+                                        style: AppFonts.body(size: 12, color: Colors.white),
+                                      ),
+                                    ),
+                                  );
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                                  decoration: BoxDecoration(
+                                    color: _simulateInsideSafeHub
+                                        ? AppPalette.emeraldSoft
+                                        : AppPalette.coralSoft,
+                                    borderRadius: BorderRadius.circular(10),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        _simulateInsideSafeHub
+                                            ? Icons.gps_fixed_rounded
+                                            : Icons.gps_not_fixed_rounded,
+                                        size: 12,
+                                        color: _simulateInsideSafeHub
+                                            ? AppPalette.emeraldDark
+                                            : AppPalette.coralUrgent,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        _simulateInsideSafeHub ? 'Geofence: Inside' : 'Geofence: Outside',
+                                        style: AppFonts.body(
+                                          size: 10.5,
+                                          weight: FontWeight.w700,
+                                          color: _simulateInsideSafeHub
+                                              ? AppPalette.emeraldDark
+                                              : AppPalette.coralUrgent,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            activeHub.name,
+                            style: AppFonts.cardTitle(size: 14),
+                          ),
+                          Text(
+                            '${activeHub.building} • ${activeHub.verifiedStaff}',
+                            style: AppFonts.body(size: 11.5, color: AppPalette.textSecondary),
+                          ),
+                          const SizedBox(height: 10),
+                          // Safe Hub Switcher Pills
+                          SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            child: Row(
+                              children: List.generate(SafeHub.mvsrHubs.length, (i) {
+                                final hub = SafeHub.mvsrHubs[i];
+                                final isSelected = i == _selectedHubIndex;
+                                return Padding(
+                                  padding: const EdgeInsets.only(right: 8),
+                                  child: InkWell(
+                                    onTap: () => setState(() => _selectedHubIndex = i),
+                                    borderRadius: BorderRadius.circular(12),
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                      decoration: BoxDecoration(
+                                        color: isSelected
+                                            ? AppPalette.primaryIndigo
+                                            : AppPalette.background,
+                                        borderRadius: BorderRadius.circular(12),
+                                        border: Border.all(
+                                          color: isSelected
+                                              ? AppPalette.primaryIndigo
+                                              : AppPalette.borderLight,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        hub.name.replaceAll(' Safe Hub', '').replaceAll(' Hub', ''),
+                                        style: AppFonts.body(
+                                          size: 11,
+                                          weight: FontWeight.w600,
+                                          color: isSelected ? Colors.white : AppPalette.textPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              }),
                             ),
                           ),
                         ],
@@ -481,19 +630,41 @@ class _CleanHomeScreenState extends State<CleanHomeScreen> {
 
                 // 5. Clean Horizontal Cards
                 SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(20, 10, 20, 120),
-                  sliver: SliverList(
-                    delegate: SliverChildBuilderDelegate(
-                      (context, index) => Padding(
-                        padding: const EdgeInsets.only(bottom: 14),
-                        child: _buildHorizontalProductCard(
-                          context,
-                          filtered[index],
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 120),
+                  sliver: filtered.isEmpty
+                      ? SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 40),
+                            child: Center(
+                              child: Column(
+                                children: [
+                                  const Icon(
+                                    Icons.inventory_2_outlined,
+                                    size: 48,
+                                    color: AppPalette.textSecondary,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    'No campus equipment matches this filter',
+                                    style: AppFonts.body(size: 14, color: AppPalette.textSecondary),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        )
+                      : SliverList(
+                          delegate: SliverChildBuilderDelegate(
+                            (context, index) => Padding(
+                              padding: const EdgeInsets.only(bottom: 14),
+                              child: _buildHorizontalProductCard(
+                                context,
+                                filtered[index],
+                              ),
+                            ),
+                            childCount: filtered.length,
+                          ),
                         ),
-                      ),
-                      childCount: filtered.length,
-                    ),
-                  ),
                 ),
               ],
             ),
@@ -800,7 +971,7 @@ class _ItemDetailSheet extends StatelessWidget {
   }
 }
 
-/// 1-Tap 500m Urgent Broadcast Sheet
+/// 1-Tap 500m Urgent Broadcast Sheet with Animated Sonar Radar
 class _UrgentSOSBroadcastSheet extends StatefulWidget {
   final Function(String) onBroadcastSent;
 
@@ -810,8 +981,26 @@ class _UrgentSOSBroadcastSheet extends StatefulWidget {
   State<_UrgentSOSBroadcastSheet> createState() => _UrgentSOSBroadcastSheetState();
 }
 
-class _UrgentSOSBroadcastSheetState extends State<_UrgentSOSBroadcastSheet> {
+class _UrgentSOSBroadcastSheetState extends State<_UrgentSOSBroadcastSheet>
+    with SingleTickerProviderStateMixin {
   final _urgentController = TextEditingController(text: 'Casio Scientific Calculator (Exam in 20m)');
+  late final AnimationController _sonarController;
+
+  @override
+  void initState() {
+    super.initState();
+    _sonarController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2000),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _sonarController.dispose();
+    _urgentController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -834,17 +1023,35 @@ class _UrgentSOSBroadcastSheetState extends State<_UrgentSOSBroadcastSheet> {
           const SizedBox(height: 16),
           Row(
             children: [
-              const Icon(Icons.bolt_rounded, color: AppPalette.coralUrgent, size: 24),
+              const Icon(Icons.bolt_rounded, color: AppPalette.coralUrgent, size: 26),
               const SizedBox(width: 8),
               Text('500m "Need It Now" SOS', style: AppFonts.heading(size: 20)),
             ],
           ),
           const SizedBox(height: 6),
           Text(
-            'Instantly pings all active verified MVSR students currently within 500 meters of your campus location.',
+            'Hyper-local urgent peer broadcast across Central Library, IT Block, and Student Hub.',
             style: AppFonts.body(size: 12.5, color: AppPalette.textSecondary),
           ),
           const SizedBox(height: 16),
+
+          // Sonar Animation Widget
+          Center(
+            child: SizedBox(
+              width: 90,
+              height: 90,
+              child: AnimatedBuilder(
+                animation: _sonarController,
+                builder: (context, child) {
+                  return CustomPaint(
+                    painter: _SonarPainter(_sonarController.value),
+                  );
+                },
+              ),
+            ),
+          ),
+
+          const SizedBox(height: 12),
           TextField(
             controller: _urgentController,
             decoration: InputDecoration(
@@ -876,4 +1083,36 @@ class _UrgentSOSBroadcastSheetState extends State<_UrgentSOSBroadcastSheet> {
       ),
     );
   }
+}
+
+class _SonarPainter extends CustomPainter {
+  final double progress;
+  _SonarPainter(this.progress);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final maxRadius = size.width / 2;
+
+    for (int i = 0; i < 3; i++) {
+      final p = (progress + (i / 3.0)) % 1.0;
+      final radius = p * maxRadius;
+      final opacity = (1.0 - p).clamp(0.0, 1.0);
+
+      final paint = Paint()
+        ..color = AppPalette.coralUrgent.withValues(alpha: opacity * 0.4)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0;
+
+      canvas.drawCircle(center, radius, paint);
+    }
+
+    final centerDot = Paint()
+      ..color = AppPalette.coralUrgent
+      ..style = PaintingStyle.fill;
+    canvas.drawCircle(center, 8, centerDot);
+  }
+
+  @override
+  bool shouldRepaint(covariant _SonarPainter oldDelegate) => true;
 }

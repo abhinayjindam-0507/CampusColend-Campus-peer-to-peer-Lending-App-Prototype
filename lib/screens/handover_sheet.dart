@@ -9,11 +9,13 @@ import '../services/security_service.dart';
 
 class SecureHandoverSheet extends StatefulWidget {
   final CampusItem item;
+  final bool initialSimulateInsideSafeHub;
   final Function(RentalSession)? onHandoverCompleted;
 
   const SecureHandoverSheet({
     super.key,
     required this.item,
+    this.initialSimulateInsideSafeHub = true,
     this.onHandoverCompleted,
   });
 
@@ -33,15 +35,25 @@ class _SecureHandoverSheetState extends State<SecureHandoverSheet>
   late final AnimationController _scanController;
   late final Animation<double> _scanAnimation;
 
-  // Simulated GPS Coordinates for MVSR Campus (at Central Library)
-  final double _currentLat = 17.30058;
-  final double _currentLng = 78.53205;
+  // Simulated GPS Coordinates for MVSR Campus
+  late double _currentLat;
+  late double _currentLng;
 
   String _conditionHash = '';
 
   @override
   void initState() {
     super.initState();
+    // If inside safe hub: 17.30058, 78.53205 (~18m to Central Library Safe Hub)
+    // If outside safe hub: 17.30150, 78.53320 (~114m to Central Library Safe Hub)
+    if (widget.initialSimulateInsideSafeHub) {
+      _currentLat = 17.30058;
+      _currentLng = 78.53205;
+    } else {
+      _currentLat = 17.30150;
+      _currentLng = 78.53320;
+    }
+
     _refreshToken();
     _checkSafeHub();
     _generateConditionHash();
@@ -338,7 +350,7 @@ class _SecureHandoverSheetState extends State<SecureHandoverSheet>
                         Row(
                           children: [
                             Text(
-                              'GPS Verified Safe Hub • ',
+                              _hubResult.isWithinSafeHub ? 'GPS Verified Safe Hub • ' : 'Geofence Exceeded • ',
                               style: AppFonts.body(
                                 size: 12,
                                 weight: FontWeight.w700,
@@ -357,7 +369,7 @@ class _SecureHandoverSheetState extends State<SecureHandoverSheet>
                                 borderRadius: BorderRadius.circular(8),
                               ),
                               child: Text(
-                                '${_hubResult.distanceMeters.toStringAsFixed(0)}m ≤ 75m',
+                                '${_hubResult.distanceMeters.toStringAsFixed(0)}m ${_hubResult.isWithinSafeHub ? "≤ 75m" : "> 75m"}',
                                 style: AppFonts.monoBadge(
                                   size: 9.5,
                                   color: Colors.white,
@@ -368,7 +380,9 @@ class _SecureHandoverSheetState extends State<SecureHandoverSheet>
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          widget.item.safeHub,
+                          _hubResult.isWithinSafeHub
+                              ? widget.item.safeHub
+                              : 'Move closer to ${widget.item.safeHub} to unlock handover',
                           style: AppFonts.body(
                             size: 12,
                             color: AppPalette.textSecondary,
