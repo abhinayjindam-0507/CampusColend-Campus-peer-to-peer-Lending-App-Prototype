@@ -1,0 +1,121 @@
+// CampusColend Phase 4 Database Schema
+// PostgreSQL with PostGIS Geospatial Extension & Redis Caching Layer
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [postgis]
+}
+
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+enum Role {
+  STUDENT
+  CAMPUS_STAFF
+  SAFE_HUB_ADMIN
+}
+
+enum RentalStatus {
+  REQUESTED
+  ESCROW_LOCKED
+  HANDSHAKE_READY
+  ACTIVE_CUSTODY
+  RETURN_PENDING
+  RETURN_INSPECTED
+  COMPLETED
+  DISPUTED
+}
+
+enum EscrowStatus {
+  PENDING
+  LOCKED
+  RELEASED_TO_BORROWER
+  FORFEITED_DAMAGE
+}
+
+model User {
+  id              String        @id @default(uuid())
+  email           String        @unique // Enforces @mvsr.edu.in
+  rollNumber      String        @unique // Format: 2451-XX-XXX-XXX
+  fullName        String
+  department      String        // e.g. ECE, CSE, IT, EEE
+  trustScore      Int           @default(99) // Algorithmic micro-trust (0-100)
+  totalBorrows    Int           @default(0)
+  totalLends      Int           @default(0)
+  isVerified      Boolean       @default(true)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  items           CampusItem[]  @relation("OwnerItems")
+  borrowedRentals Rental[]      @relation("BorrowerRentals")
+  lentRentals     Rental[]      @relation("LenderRentals")
+}
+
+model SafeHub {
+  id              String        @id @default(uuid())
+  code            String        @unique // HUB-LIB, HUB-IT, HUB-INNOV
+  name            String        // Central Library Safe Hub
+  building        String
+  latitude        Float
+  longitude       Float
+  radiusMeters    Int           @default(75) // Haversine <= 75m
+  inChargeStaff   String
+  isActive        Boolean       @default(true)
+
+  rentals         Rental[]
+}
+
+model CampusItem {
+  id              String        @id @default(uuid())
+  title           String
+  description     String
+  category        String        // Calculators, Cameras, Lab Kits, Adapters
+  pricePerDay     Int           // in INR (₹)
+  depositAmount   Int           @default(0)
+  zeroDeposit     Boolean       @default(false)
+  serialNumber    String        @unique
+  isAvailable     Boolean       @default(true)
+  ownerId         String
+  owner           User          @relation("OwnerItems", fields: [ownerId], references: [id])
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  rentals         Rental[]
+}
+
+model Rental {
+  id              String        @id @default(uuid())
+  itemId          String
+  item            CampusItem    @relation(fields: [itemId], references: [id])
+  borrowerId      String
+  borrower        User          @relation("BorrowerRentals", fields: [borrowerId], references: [id])
+  lenderId        String
+  lender          User          @relation("LenderRentals", fields: [lenderId], references: [id])
+  safeHubId       String
+  safeHub         SafeHub       @relation(fields: [safeHubId], references: [id])
+
+  status          RentalStatus  @default(REQUESTED)
+  handshakeToken  String?       // HMAC-SHA256 60s rotating token
+  conditionHash   String?       // SHA-256 item condition audit
+  startedAt       DateTime?
+  expectedReturn  DateTime?
+  returnedAt      DateTime?
+
+  escrowLedger    EscrowLedger?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+}
+
+model EscrowLedger {
+  id              String        @id @default(uuid())
+  rentalId        String        @unique
+  rental          Rental        @relation(fields: [rentalId], references: [id])
+  amount          Int           // UPI held amount in INR
+  status          EscrowStatus  @default(PENDING)
+  upiTxnId        String        @unique
+  lockedAt        DateTime      @default(now())
+  releasedAt      DateTime?
+}
