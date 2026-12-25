@@ -51,4 +51,14 @@ app.*.map.json
 backend/node_modules/
 backend/dist/
 backend/.env
+backend/data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
+# Local Android Studio / Gradle machine files
+android/app/.gradle/
+android/app/local.properties
+*.jks
+*.keystore
 

@@ -23,6 +23,7 @@ class RentalSession {
   final String conditionHash;
   final String safeHubName;
   final String upiTransactionId;
+  final List<String> inspectionPhotoPaths;
 
   const RentalSession({
     required this.rentalId,
@@ -40,6 +41,7 @@ class RentalSession {
     required this.conditionHash,
     required this.safeHubName,
     required this.upiTransactionId,
+    this.inspectionPhotoPaths = const [],
   });
 
   Duration get remainingTime {
@@ -72,6 +74,7 @@ class RentalSession {
     String? conditionHash,
     String? safeHubName,
     String? upiTransactionId,
+    List<String>? inspectionPhotoPaths,
   }) {
     return RentalSession(
       rentalId: rentalId ?? this.rentalId,
@@ -89,6 +92,7 @@ class RentalSession {
       conditionHash: conditionHash ?? this.conditionHash,
       safeHubName: safeHubName ?? this.safeHubName,
       upiTransactionId: upiTransactionId ?? this.upiTransactionId,
+      inspectionPhotoPaths: inspectionPhotoPaths ?? this.inspectionPhotoPaths,
     );
   }
 }

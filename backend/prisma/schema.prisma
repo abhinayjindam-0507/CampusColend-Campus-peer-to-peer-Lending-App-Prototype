@@ -1,5 +1,5 @@
-// CampusColend Phase 4 Database Schema
-// PostgreSQL with PostGIS Geospatial Extension & Redis Caching Layer
+// CampusColend Production Cloud Schema (PostgreSQL + PostGIS)
+// Supports up to 5,000+ verified campus members, Safe Hubs, Gear Requests, Offers, SOS Alerts & Escrow
 
 datasource db {
   provider   = "postgresql"
@@ -16,6 +16,12 @@ enum Role {
   STUDENT
   CAMPUS_STAFF
   SAFE_HUB_ADMIN
+}
+
+enum RequestStatus {
+  OPEN
+  OFFER_RECEIVED
+  FULFILLED
 }
 
 enum RentalStatus {
@@ -38,30 +44,39 @@ enum EscrowStatus {
 
 model User {
   id              String        @id @default(uuid())
-  email           String        @unique // Enforces @mvsr.edu.in
+  email           String        @unique // Enforces @mvsr.edu.in / @mvsrec.edu.in
   rollNumber      String        @unique // Format: 2451-XX-XXX-XXX
   fullName        String
-  department      String        // e.g. ECE, CSE, IT, EEE
-  trustScore      Int           @default(99) // Algorithmic micro-trust (0-100)
+  department      String        // CSE, ECE, IT, EEE, MECH, CIVIL, CSD, CSM
+  year            Int           @default(3)
+  role            Role          @default(STUDENT)
+  trustScore      Int           @default(95)
   totalBorrows    Int           @default(0)
   totalLends      Int           @default(0)
   isVerified      Boolean       @default(true)
+  latitude        Float?
+  longitude       Float?
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @updatedAt
 
   items           CampusItem[]  @relation("OwnerItems")
   borrowedRentals Rental[]      @relation("BorrowerRentals")
   lentRentals     Rental[]      @relation("LenderRentals")
+  requests        ItemRequest[]
+  offers          ItemOffer[]
+
+  @@index([department, year])
+  @@index([trustScore])
 }
 
 model SafeHub {
   id              String        @id @default(uuid())
-  code            String        @unique // HUB-LIB, HUB-IT, HUB-INNOV
-  name            String        // Central Library Safe Hub
+  code            String        @unique
+  name            String
   building        String
   latitude        Float
   longitude       Float
-  radiusMeters    Int           @default(75) // Haversine <= 75m
+  radiusMeters    Int           @default(75)
   inChargeStaff   String
   isActive        Boolean       @default(true)
 
@@ -72,11 +87,12 @@ model CampusItem {
   id              String        @id @default(uuid())
   title           String
   description     String
-  category        String        // Calculators, Cameras, Lab Kits, Adapters
-  pricePerDay     Int           // in INR (₹)
+  category        String
+  pricePerDay     Int
   depositAmount   Int           @default(0)
   zeroDeposit     Boolean       @default(false)
   serialNumber    String        @unique
+  safeHubName     String
   isAvailable     Boolean       @default(true)
   ownerId         String
   owner           User          @relation("OwnerItems", fields: [ownerId], references: [id])
@@ -84,38 +100,82 @@ model CampusItem {
   updatedAt       DateTime      @updatedAt
 
   rentals         Rental[]
+
+  @@index([category, isAvailable])
+}
+
+model ItemRequest {
+  id                String        @id @default(uuid())
+  title             String
+  description       String
+  category          String
+  maxBudgetPerDay   Int
+  urgency           String
+  preferredSafeHub  String
+  status            RequestStatus @default(OPEN)
+  requesterId       String
+  requester         User          @relation(fields: [requesterId], references: [id])
+  createdAt         DateTime      @default(now())
+  offers            ItemOffer[]
+}
+
+model ItemOffer {
+  id                String        @id @default(uuid())
+  requestId         String
+  request           ItemRequest   @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  offererId         String
+  offerer           User          @relation(fields: [offererId], references: [id])
+  pricePerDay       Int
+  itemNotes         String
+  safeHub           String
+  createdAt         DateTime      @default(now())
 }
 
 model Rental {
-  id              String        @id @default(uuid())
-  itemId          String
-  item            CampusItem    @relation(fields: [itemId], references: [id])
-  borrowerId      String
-  borrower        User          @relation("BorrowerRentals", fields: [borrowerId], references: [id])
-  lenderId        String
-  lender          User          @relation("LenderRentals", fields: [lenderId], references: [id])
-  safeHubId       String
-  safeHub         SafeHub       @relation(fields: [safeHubId], references: [id])
+  id                String        @id @default(uuid())
+  itemId            String
+  item              CampusItem    @relation(fields: [itemId], references: [id])
+  borrowerId        String
+  borrower          User          @relation("BorrowerRentals", fields: [borrowerId], references: [id])
+  lenderId          String
+  lender            User          @relation("LenderRentals", fields: [lenderId], references: [id])
+  safeHubId         String
+  safeHub           SafeHub       @relation(fields: [safeHubId], references: [id])
 
-  status          RentalStatus  @default(REQUESTED)
-  handshakeToken  String?       // HMAC-SHA256 60s rotating token
-  conditionHash   String?       // SHA-256 item condition audit
-  startedAt       DateTime?
-  expectedReturn  DateTime?
-  returnedAt      DateTime?
+  status            RentalStatus  @default(REQUESTED)
+  handshakeToken    String?
+  conditionHash     String?
+  photoCount        Int           @default(0)
+  startedAt         DateTime?
+  expectedReturn    DateTime?
+  returnedAt        DateTime?
 
-  escrowLedger    EscrowLedger?
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  escrowLedger      EscrowLedger?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  @@index([status])
 }
 
 model EscrowLedger {
-  id              String        @id @default(uuid())
-  rentalId        String        @unique
-  rental          Rental        @relation(fields: [rentalId], references: [id])
-  amount          Int           // UPI held amount in INR
-  status          EscrowStatus  @default(PENDING)
-  upiTxnId        String        @unique
-  lockedAt        DateTime      @default(now())
-  releasedAt      DateTime?
+  id                String        @id @default(uuid())
+  rentalId          String        @unique
+  rental            Rental        @relation(fields: [rentalId], references: [id])
+  amount            Int
+  status            EscrowStatus  @default(PENDING)
+  upiTxnId          String        @unique
+  upiRefundTxnId    String?
+  lockedAt          DateTime      @default(now())
+  releasedAt        DateTime?
+}
+
+model SosAlert {
+  id                String        @id @default(uuid())
+  itemRequirement   String
+  requesterRollNo   String?
+  latitude          Float
+  longitude         Float
+  radiusMeters      Int           @default(500)
+  peersNotified     Int
+  createdAt         DateTime      @default(now())
 }

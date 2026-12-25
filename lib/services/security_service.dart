@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import '../models/safe_hub.dart';
 
@@ -19,6 +20,18 @@ class HandshakeToken {
   });
 }
 
+class QrVerificationResult {
+  final bool isValid;
+  final String message;
+  final Map<String, dynamic>? payload;
+
+  const QrVerificationResult({
+    required this.isValid,
+    required this.message,
+    this.payload,
+  });
+}
+
 class SafeHubVerificationResult {
   final bool isWithinSafeHub;
   final double distanceMeters;
@@ -34,20 +47,44 @@ class SafeHubVerificationResult {
 }
 
 class SecurityService {
-  // Secret salt for CampusColend MVSR enclave
-  static const String _campusHmacSecret =
-      'CAMPUS_COLEND_MVSR_HMAC_SECRET_2451_24_737_110';
+  // Override via --dart-define=HMAC_SECRET=... for custom deployments.
+  // In production, perform QR signing and verification exclusively server-side.
+  static const String _campusHmacSecret = String.fromEnvironment(
+    'HMAC_SECRET',
+    defaultValue: 'CAMPUS_COLEND_MVSR_HMAC_SECRET_2451_24_735_070',
+  );
 
-  /// Generates dynamic HMAC-SHA256 60-second rotating handover token
+  /// Canonical string signed by HMAC-SHA256 (identical in Dart & Node.js)
+  static String canonicalSigningString({
+    required String rentalId,
+    required String itemId,
+    required String role,
+    required int timeBucket,
+  }) {
+    return 'CAMPUS_COLEND_V1|$rentalId|$itemId|$role|$timeBucket|MVSR_NETWORK_VERIFIED';
+  }
+
+  /// Generates dynamic HMAC-SHA256 60-second rotating handover token embedded inside QR JSON
   static HandshakeToken generateRotatingToken({
     required String rentalId,
     required String itemId,
     required String peerRole, // 'LENDER' or 'BORROWER'
+    int? overrideEpochSeconds,
   }) {
-    final now = DateTime.now();
-    final epochSeconds = now.millisecondsSinceEpoch ~/ 1000;
-    final timeBucket = epochSeconds ~/ 60; // 60-second window
+    final epochSeconds = overrideEpochSeconds ?? (DateTime.now().millisecondsSinceEpoch ~/ 1000);
+    final timeBucket = epochSeconds ~/ 60;
     final secondsRemaining = 60 - (epochSeconds % 60);
+
+    final signingInput = canonicalSigningString(
+      rentalId: rentalId,
+      itemId: itemId,
+      role: peerRole,
+      timeBucket: timeBucket,
+    );
+    final key = utf8.encode(_campusHmacSecret);
+    final digest = Hmac(sha256, key).convert(utf8.encode(signingInput));
+    final rawToken = digest.toString();
+    final shortCode = rawToken.substring(0, 10).toUpperCase();
 
     final payload = {
       'p': 'CAMPUS_COLEND_V1',
@@ -57,51 +94,127 @@ class SecurityService {
       'tb': timeBucket,
       'ts': epochSeconds,
       'net': 'MVSR_NETWORK_VERIFIED',
+      'sig': shortCode,
     };
-
-    final payloadJson = jsonEncode(payload);
-    final key = utf8.encode(_campusHmacSecret);
-    final bytes = utf8.encode('$payloadJson:$timeBucket');
-    final hmacSha256 = Hmac(sha256, key);
-    final digest = hmacSha256.convert(bytes);
-    final rawToken = digest.toString();
-    final shortCode = rawToken.substring(0, 10).toUpperCase();
 
     return HandshakeToken(
       rawToken: rawToken,
       shortCode: shortCode,
       timeBucket: timeBucket,
       secondsRemaining: secondsRemaining,
-      payloadJson: payloadJson,
+      payloadJson: jsonEncode(payload),
     );
   }
 
-  /// Verifies an incoming QR payload against time window (with +/- 1 step drift tolerance)
-  static bool verifyHandshakeToken({
-    required String tokenToVerify,
-    required String payloadJson,
+  /// Verifies an actual scanned QR payload JSON string (rejects invalid, wrong-item, expired, or tampered QRs)
+  static QrVerificationResult verifyScannedQrPayload(
+    String rawQrValue, {
+    String? expectedItemId,
+    int? overrideEpochSeconds,
   }) {
     try {
-      final now = DateTime.now();
-      final currentBucket = (now.millisecondsSinceEpoch ~/ 1000) ~/ 60;
-      final key = utf8.encode(_campusHmacSecret);
-      final hmacSha256 = Hmac(sha256, key);
-
-      // Verify for current bucket or previous bucket (grace period)
-      for (final bucket in [currentBucket, currentBucket - 1]) {
-        final expectedDigest = hmacSha256.convert(
-          utf8.encode('$payloadJson:$bucket'),
+      final decoded = jsonDecode(rawQrValue);
+      if (decoded is! Map<String, dynamic>) {
+        return const QrVerificationResult(
+          isValid: false,
+          message: 'Unrecognized QR format. Please scan a CampusColend handover QR.',
         );
-        if (expectedDigest.toString().toUpperCase().startsWith(
-              tokenToVerify.toUpperCase(),
-            )) {
-          return true;
-        }
       }
-      return false;
+
+      if (decoded['p'] != 'CAMPUS_COLEND_V1' || decoded['net'] != 'MVSR_NETWORK_VERIFIED') {
+        return const QrVerificationResult(
+          isValid: false,
+          message: 'QR is not a verified MVSR CampusColend token.',
+        );
+      }
+
+      final rid = decoded['rid']?.toString() ?? '';
+      final iid = decoded['iid']?.toString() ?? '';
+      final role = decoded['role']?.toString() ?? '';
+      final sig = (decoded['sig']?.toString() ?? '').toUpperCase();
+      final tb = (decoded['tb'] as num?)?.toInt();
+
+      if (rid.isEmpty || iid.isEmpty || role.isEmpty || sig.length < 10 || tb == null) {
+        return const QrVerificationResult(
+          isValid: false,
+          message: 'QR payload is incomplete or corrupted.',
+        );
+      }
+
+      if (expectedItemId != null && iid != expectedItemId) {
+        return QrVerificationResult(
+          isValid: false,
+          message: 'QR mismatch: scanned code is for item $iid, expected $expectedItemId.',
+        );
+      }
+
+      final epochSeconds = overrideEpochSeconds ?? (DateTime.now().millisecondsSinceEpoch ~/ 1000);
+      final currentBucket = epochSeconds ~/ 60;
+      if ((currentBucket - tb).abs() > 1) {
+        return const QrVerificationResult(
+          isValid: false,
+          message: 'QR code expired (> 60s window). Ask the peer to refresh.',
+        );
+      }
+
+      final signingInput = canonicalSigningString(
+        rentalId: rid,
+        itemId: iid,
+        role: role,
+        timeBucket: tb,
+      );
+      final expectedSig = Hmac(sha256, utf8.encode(_campusHmacSecret))
+          .convert(utf8.encode(signingInput))
+          .toString()
+          .substring(0, 10)
+          .toUpperCase();
+
+      if (expectedSig != sig) {
+        return const QrVerificationResult(
+          isValid: false,
+          message: 'Invalid cryptographic signature — possible tampered QR code.',
+        );
+      }
+
+      return QrVerificationResult(
+        isValid: true,
+        message: 'Verified HMAC-SHA256 handshake for $iid ($role).',
+        payload: decoded,
+      );
     } catch (_) {
-      return false;
+      return const QrVerificationResult(
+        isValid: false,
+        message: 'Could not decode QR code. Ensure you are scanning a valid handover QR.',
+      );
     }
+  }
+
+  /// Verifies a short code against current or previous 60s bucket
+  static bool verifyHandshakeToken({
+    required String tokenToVerify,
+    required String rentalId,
+    required String itemId,
+    required String peerRole,
+    int? overrideEpochSeconds,
+  }) {
+    final epochSeconds = overrideEpochSeconds ?? (DateTime.now().millisecondsSinceEpoch ~/ 1000);
+    final currentBucket = epochSeconds ~/ 60;
+    final key = utf8.encode(_campusHmacSecret);
+    final hmacSha256 = Hmac(sha256, key);
+
+    for (final bucket in [currentBucket, currentBucket - 1]) {
+      final signingInput = canonicalSigningString(
+        rentalId: rentalId,
+        itemId: itemId,
+        role: peerRole,
+        timeBucket: bucket,
+      );
+      final expectedDigest = hmacSha256.convert(utf8.encode(signingInput));
+      if (expectedDigest.toString().toUpperCase().startsWith(tokenToVerify.toUpperCase())) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /// Calculates Haversine distance in meters between student coordinates & campus Safe Hub
@@ -131,6 +244,7 @@ class SecurityService {
     required double userLat,
     required double userLng,
     String? preferredHubId,
+    String? preferredHubName,
   }) {
     SafeHub closestHub = SafeHub.mvsrHubs.first;
     double minDistance = double.infinity;
@@ -143,15 +257,17 @@ class SecurityService {
         lon2: hub.longitude,
       );
 
-      if (preferredHubId != null && hub.id == preferredHubId) {
+      final isPreferred = (preferredHubId != null && hub.id == preferredHubId) ||
+          (preferredHubName != null && hub.name == preferredHubName);
+      if (isPreferred) {
         final isInside = distance <= hub.radiusMeters;
         return SafeHubVerificationResult(
           isWithinSafeHub: isInside,
           distanceMeters: distance,
           safeHub: hub,
           statusMessage: isInside
-              ? 'Verified inside ${hub.name} (${distance.toStringAsFixed(1)}m <= 75m)'
-              : 'Outside ${hub.name} (${distance.toStringAsFixed(1)}m > 75m threshold)',
+              ? 'Verified inside ${hub.name} (${distance.toStringAsFixed(1)}m ≤ ${hub.radiusMeters}m)'
+              : 'Outside ${hub.name} (${distance.toStringAsFixed(1)}m > ${hub.radiusMeters}m threshold)',
         );
       }
 
@@ -168,8 +284,13 @@ class SecurityService {
       safeHub: closestHub,
       statusMessage: isWithin
           ? 'Safe Hub Geofence Passed: ${closestHub.name} (${minDistance.toStringAsFixed(1)}m)'
-          : 'Move to nearest Safe Hub: ${closestHub.name} (${minDistance.toStringAsFixed(1)}m away)',
+          : 'Move to nearest Safe Hub: ${closestHub.name} (${minDistance.toStringAsFixed(0)}m away)',
     );
+  }
+
+  /// Hashes raw bytes (e.g., inspection photo contents) with SHA-256
+  static String hashBytes(Uint8List bytes) {
+    return sha256.convert(bytes).toString().substring(0, 12).toUpperCase();
   }
 
   /// Generates SHA-256 digital custody condition hash for item inspection
@@ -178,11 +299,20 @@ class SecurityService {
     required String serialNumber,
     required String inspectionNotes,
     required int timestamp,
+    List<String>? photoPaths,
+    List<String>? photoDigests,
   }) {
+    final digestsOrNames = (photoDigests != null && photoDigests.isNotEmpty)
+        ? photoDigests.join(',')
+        : (photoPaths != null && photoPaths.isNotEmpty)
+            ? photoPaths.map((p) => p.split(RegExp(r'[/\\]')).last).join(',')
+            : 'NO_PHOTO';
+    final count = (photoDigests != null && photoDigests.isNotEmpty)
+        ? photoDigests.length
+        : (photoPaths?.length ?? 0);
     final rawString =
-        'CONDITION_AUDIT::$itemId::$serialNumber::$inspectionNotes::$timestamp';
-    final bytes = utf8.encode(rawString);
-    final digest = sha256.convert(bytes);
+        'CONDITION_AUDIT::$itemId::$serialNumber::$inspectionNotes::$count::$digestsOrNames::$timestamp';
+    final digest = sha256.convert(utf8.encode(rawString));
     return digest.toString().substring(0, 16).toUpperCase();
   }
 
@@ -193,7 +323,7 @@ class SecurityService {
         trimmed.endsWith('@mvsrec.edu.in');
   }
 
-  /// Validate student roll number format (e.g. 2451-24-737-110)
+  /// Validate student roll number format (e.g. 2451-24-735-070)
   static bool validateRollNumber(String rollNo) {
     final regex = RegExp(r'^2451-\d{2}-\d{3}-\d{3}$');
     return regex.hasMatch(rollNo.trim());

@@ -3,6 +3,7 @@ import '../constants/fonts.dart';
 import '../constants/palette.dart';
 import '../models/campus_item.dart';
 import '../models/safe_hub.dart';
+import '../services/api_service.dart';
 
 class AddItemDialog extends StatefulWidget {
   final Function(CampusItem) onItemAdded;
@@ -53,9 +54,9 @@ class _AddItemDialogState extends State<AddItemDialog> {
       id: 'CC-${DateTime.now().millisecondsSinceEpoch.toString().substring(8)}',
       title: _titleController.text.trim(),
       description: 'Lent by verified student on MVSR Campus Network.',
-      ownerName: 'M. Anishka (ECE 3rd Yr)',
-      ownerRollNo: '2451-24-737-110',
-      ownerDepartment: 'ECE Department',
+      ownerName: '${ApiService.currentUser.fullName} (${ApiService.currentUser.department} Yr ${ApiService.currentUser.year})',
+      ownerRollNo: ApiService.currentUser.rollNumber,
+      ownerDepartment: '${ApiService.currentUser.department} Department',
       category: _selectedCategory,
       pricePerDay: price,
       depositAmount: deposit,

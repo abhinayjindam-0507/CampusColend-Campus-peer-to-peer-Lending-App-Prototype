@@ -122,63 +122,39 @@ class _BrandSplashScreenState extends State<BrandSplashScreen>
                   ),
                 ),
                 const Spacer(flex: 3),
-                // Developer Identity Block (M. Anishka & Roll No)
+                // Verified Campus Badge Pill
                 FadeTransition(
                   opacity: _fadeAnim,
-                  child: Column(
-                    children: [
-                      Text(
-                        'DEVELOPED BY: M. Anishka',
-                        style: GoogleFonts.dmSans(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.6,
-                          color: AppPalette.textPrimary,
+                  child: Container(
+                    margin: const EdgeInsets.only(bottom: 24),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppPalette.background,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: AppPalette.borderLight),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'MVSR Campus Network Verified',
+                          style: AppFonts.body(
+                            size: 11.5,
+                            weight: FontWeight.w600,
+                            color: AppPalette.textPrimary,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        'ROLL NO: 2451-24-737-110',
-                        style: GoogleFonts.spaceMono(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w700,
-                          color: AppPalette.textSecondary,
+                        const SizedBox(width: 6),
+                        const Icon(
+                          Icons.verified_rounded,
+                          size: 15,
+                          color: AppPalette.primaryIndigo,
                         ),
-                      ),
-                      const SizedBox(height: 16),
-                      // Verified Campus Badge Pill
-                      Container(
-                        margin: const EdgeInsets.only(bottom: 24),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppPalette.background,
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: AppPalette.borderLight),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              'MVSR Campus Network Verified',
-                              style: AppFonts.body(
-                                size: 11.5,
-                                weight: FontWeight.w600,
-                                color: AppPalette.textPrimary,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            const Icon(
-                              Icons.verified_rounded,
-                              size: 15,
-                              color: AppPalette.primaryIndigo,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ],

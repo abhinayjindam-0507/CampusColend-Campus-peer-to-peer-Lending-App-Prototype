@@ -49,6 +49,12 @@
 	</dict>
 	<key>UIApplicationSupportsIndirectInputEvents</key>
 	<true/>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>CampusColend uses your location to verify Safe Hub proximity (within 75m) during secure gear handovers and to send 500m urgent SOS alerts to nearby students.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>CampusColend uses the camera to scan peer 60-second QR handover codes and capture equipment condition audit photos.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>CampusColend accesses your photo library so you can attach equipment condition photos during handover audits.</string>
 	<key>UILaunchStoryboardName</key>
 	<string>LaunchScreen</string>
 	<key>UIMainStoryboardFile</key>

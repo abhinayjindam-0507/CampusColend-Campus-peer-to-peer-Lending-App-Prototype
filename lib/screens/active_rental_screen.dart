@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../constants/fonts.dart';
 import '../constants/palette.dart';
 import '../models/rental.dart';
+import '../services/api_service.dart';
 
 class ActiveRentalScreen extends StatefulWidget {
   final RentalSession session;
@@ -21,6 +22,7 @@ class ActiveRentalScreen extends StatefulWidget {
 class _ActiveRentalScreenState extends State<ActiveRentalScreen> {
   Timer? _ticker;
   late Duration _remaining;
+  bool _releasing = false;
 
   @override
   void initState() {
@@ -81,7 +83,7 @@ class _ActiveRentalScreenState extends State<ActiveRentalScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Condition Hash Audit:',
+                    'Condition Hash Audit (${widget.session.inspectionPhotoPaths.length} photos):',
                     style: AppFonts.body(size: 11, weight: FontWeight.w700, color: AppPalette.textPrimary),
                   ),
                   Text(
@@ -109,23 +111,32 @@ class _ActiveRentalScreenState extends State<ActiveRentalScreen> {
               foregroundColor: Colors.white,
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
             ),
-            onPressed: () {
+            onPressed: () async {
               Navigator.pop(ctx);
+              setState(() => _releasing = true);
+              final resp = await ApiService.releaseEscrow(widget.session.rentalId);
+              if (!mounted) return;
               Navigator.pop(context);
               widget.onReturnCompleted();
+              final refundTxn = resp?['upiRefundTxnId']?.toString();
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(
                   backgroundColor: AppPalette.emeraldDark,
                   behavior: SnackBarBehavior.floating,
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                   content: Text(
-                    'Item returned successfully! Security deposit released instantly.',
+                    refundTxn != null
+                        ? 'Returned & synced! ₹${widget.session.depositLocked} released (Tx: $refundTxn).'
+                        : 'Item returned! Security deposit ₹${widget.session.depositLocked} released.',
                     style: AppFonts.body(size: 13, color: Colors.white, weight: FontWeight.w600),
                   ),
                 ),
               );
             },
-            child: Text('Confirm & Release Escrow', style: AppFonts.body(size: 13, color: Colors.white, weight: FontWeight.w700)),
+            child: Text(
+              'Confirm & Release Escrow',
+              style: AppFonts.body(size: 13, color: Colors.white, weight: FontWeight.w700),
+            ),
           ),
         ],
       ),
@@ -151,7 +162,6 @@ class _ActiveRentalScreenState extends State<ActiveRentalScreen> {
         padding: const EdgeInsets.all(20),
         child: Column(
           children: [
-            // Active Countdown Card
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(24),
@@ -191,11 +201,7 @@ class _ActiveRentalScreenState extends State<ActiveRentalScreen> {
                   const SizedBox(height: 18),
                   Text(
                     _formatDuration(_remaining),
-                    style: AppFonts.brandDisplay(
-                      size: 44,
-                      color: Colors.white,
-                      letterSpacing: 2,
-                    ),
+                    style: AppFonts.brandDisplay(size: 44, color: Colors.white, letterSpacing: 2),
                   ),
                   const SizedBox(height: 4),
                   Text(
@@ -224,10 +230,7 @@ class _ActiveRentalScreenState extends State<ActiveRentalScreen> {
                 ],
               ),
             ),
-
             const SizedBox(height: 20),
-
-            // Item Details Card
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(18),
@@ -282,10 +285,7 @@ class _ActiveRentalScreenState extends State<ActiveRentalScreen> {
                 ],
               ),
             ),
-
             const SizedBox(height: 16),
-
-            // Immutable Verification Ledger Steps
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(20),
@@ -320,7 +320,7 @@ class _ActiveRentalScreenState extends State<ActiveRentalScreen> {
                   _buildTrailStep(
                     icon: Icons.camera_enhance_rounded,
                     title: 'Physical Condition Hash Lock',
-                    subtitle: 'SHA-256 Digest: ${widget.session.conditionHash}',
+                    subtitle: 'SHA-256: ${widget.session.conditionHash} (${widget.session.inspectionPhotoPaths.length} photos)',
                     isDone: true,
                   ),
                   _buildTrailStep(
@@ -333,10 +333,7 @@ class _ActiveRentalScreenState extends State<ActiveRentalScreen> {
                 ],
               ),
             ),
-
             const SizedBox(height: 24),
-
-            // Return Equipment Button
             SizedBox(
               width: double.infinity,
               child: ElevatedButton(
@@ -347,18 +344,24 @@ class _ActiveRentalScreenState extends State<ActiveRentalScreen> {
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
                   elevation: 0,
                 ),
-                onPressed: _triggerReturn,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    const Icon(Icons.assignment_turned_in_rounded, size: 20),
-                    const SizedBox(width: 8),
-                    Text(
-                      'Initiate Return at Safe Hub',
-                      style: AppFonts.body(size: 14.5, weight: FontWeight.w700, color: Colors.white),
-                    ),
-                  ],
-                ),
+                onPressed: _releasing ? null : _triggerReturn,
+                child: _releasing
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      )
+                    : Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          const Icon(Icons.assignment_turned_in_rounded, size: 20),
+                          const SizedBox(width: 8),
+                          Text(
+                            'Initiate Return at Safe Hub',
+                            style: AppFonts.body(size: 14.5, weight: FontWeight.w700, color: Colors.white),
+                          ),
+                        ],
+                      ),
               ),
             ),
           ],
@@ -390,11 +393,7 @@ class _ActiveRentalScreenState extends State<ActiveRentalScreen> {
                   width: 1.5,
                 ),
               ),
-              child: Icon(
-                icon,
-                size: 16,
-                color: isDone ? AppPalette.emeraldDark : AppPalette.textSecondary,
-              ),
+              child: Icon(icon, size: 16, color: isDone ? AppPalette.emeraldDark : AppPalette.textSecondary),
             ),
             if (!isLast)
               Container(

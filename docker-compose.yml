@@ -1,0 +1,39 @@
+services:
+  api:
+    build: ./backend
+    ports:
+      - "4000:4000"
+    environment:
+      - PORT=4000
+      - MAX_MEMBERS=5000
+      - HMAC_SECRET=${HMAC_SECRET:-change-this-in-production}
+      - DATABASE_URL=postgresql://campuscolend:campuscolend@postgres:5432/campuscolend?schema=public
+      - REDIS_URL=redis://redis:6379
+    volumes:
+      - campuscolend_data:/app/data
+    depends_on:
+      - postgres
+      - redis
+    restart: unless-stopped
+
+  postgres:
+    image: postgis/postgis:16-3.4-alpine
+    environment:
+      - POSTGRES_USER=campuscolend
+      - POSTGRES_PASSWORD=campuscolend
+      - POSTGRES_DB=campuscolend
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    restart: unless-stopped
+
+volumes:
+  campuscolend_data:
+  pg_data:

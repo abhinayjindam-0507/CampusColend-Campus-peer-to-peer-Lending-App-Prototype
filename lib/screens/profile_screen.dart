@@ -1,12 +1,250 @@
 import 'package:flutter/material.dart';
 import '../constants/fonts.dart';
 import '../constants/palette.dart';
+import '../services/api_service.dart';
+import '../services/security_service.dart';
+import 'network_tree_screen.dart';
 
-class ProfileScreen extends StatelessWidget {
-  const ProfileScreen({super.key});
+class ProfileScreen extends StatefulWidget {
+  final VoidCallback? onUserUpdated;
+
+  const ProfileScreen({super.key, this.onUserUpdated});
+
+  @override
+  State<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends State<ProfileScreen> {
+  void _openVerifyAccountDialog() {
+    final user = ApiService.currentUser;
+    final nameCtrl = TextEditingController(text: user.fullName);
+    final emailCtrl = TextEditingController(text: user.email);
+    final rollCtrl = TextEditingController(text: user.rollNumber);
+    String dept = user.department;
+    int year = user.year;
+    String? error;
+    bool busy = false;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: AppPalette.surfaceWhite,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          title: Text('Verify MVSR Account', style: AppFonts.heading(size: 18)),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(labelText: 'Full Name'),
+                ),
+                TextField(
+                  controller: emailCtrl,
+                  keyboardType: TextInputType.emailAddress,
+                  decoration: const InputDecoration(labelText: 'MVSR Email (@mvsr.edu.in)'),
+                ),
+                TextField(
+                  controller: rollCtrl,
+                  decoration: const InputDecoration(labelText: 'Roll No (2451-XX-XXX-XXX)'),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Expanded(
+                      child: DropdownButtonFormField<String>(
+                        initialValue: const ['CSE', 'IT', 'ECE', 'EEE', 'MECH', 'CIVIL', 'CSD', 'CSM'].contains(dept)
+                            ? dept
+                            : 'ECE',
+                        decoration: const InputDecoration(labelText: 'Dept'),
+                        items: const ['CSE', 'IT', 'ECE', 'EEE', 'MECH', 'CIVIL', 'CSD', 'CSM']
+                            .map((d) => DropdownMenuItem(value: d, child: Text(d)))
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) setDialogState(() => dept = v);
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: DropdownButtonFormField<int>(
+                        initialValue: year,
+                        decoration: const InputDecoration(labelText: 'Year'),
+                        items: const [1, 2, 3, 4]
+                            .map((y) => DropdownMenuItem(value: y, child: Text('Year $y')))
+                            .toList(),
+                        onChanged: (v) {
+                          if (v != null) setDialogState(() => year = v);
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 10),
+                  Text(error!, style: AppFonts.body(size: 12, color: AppPalette.coralUrgent)),
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppPalette.primaryIndigo,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: busy
+                  ? null
+                  : () async {
+                      final email = emailCtrl.text.trim();
+                      final roll = rollCtrl.text.trim();
+                      final name = nameCtrl.text.trim();
+
+                      if (!SecurityService.verifyCampusDomain(email)) {
+                        setDialogState(() => error = 'Must use an @mvsr.edu.in or @mvsrec.edu.in email.');
+                        return;
+                      }
+                      if (!SecurityService.validateRollNumber(roll)) {
+                        setDialogState(() => error = 'Invalid roll format. Expected 2451-XX-XXX-XXX.');
+                        return;
+                      }
+
+                      setDialogState(() {
+                        busy = true;
+                        error = null;
+                      });
+
+                      final res = await ApiService.verifyStudent(
+                        email: email,
+                        rollNumber: roll,
+                        fullName: name.isEmpty ? 'MVSR Student' : name,
+                        department: dept,
+                        year: year,
+                      );
+
+                      if (!ctx.mounted) return;
+                      if (res['verified'] == true || res['offline'] == true) {
+                        if (res['offline'] == true) {
+                          await ApiService.saveUser(
+                            AuthSession(
+                              fullName: name.isEmpty ? 'MVSR Student' : name,
+                              rollNumber: roll,
+                              email: email.toLowerCase(),
+                              department: dept,
+                              year: year,
+                              trustScore: 98,
+                            ),
+                          );
+                        }
+                        if (!ctx.mounted) return;
+                        Navigator.pop(ctx);
+                        if (!mounted) return;
+                        setState(() {});
+                        widget.onUserUpdated?.call();
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            backgroundColor: AppPalette.emeraldDark,
+                            content: Text(
+                              res['offline'] == true
+                                  ? 'Verified locally (backend offline).'
+                                  : (res['message']?.toString() ?? 'Account verified!'),
+                            ),
+                          ),
+                        );
+                      } else {
+                        setDialogState(() {
+                          busy = false;
+                          error = res['error']?.toString() ?? 'Verification failed.';
+                        });
+                      }
+                    },
+              child: Text(busy ? 'Verifying...' : 'Verify & Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openServerConfigDialog() {
+    final urlCtrl = TextEditingController(text: ApiService.baseUrl);
+    String? statusText;
+    bool checking = false;
+
+    showDialog(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          backgroundColor: AppPalette.surfaceWhite,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+          title: Text('Backend Server URL', style: AppFonts.heading(size: 18)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Point your Android phone to your Mac LAN IP (e.g. http://192.168.1.5:4000) or deployed HTTPS URL.',
+                style: AppFonts.body(size: 12),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: urlCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'API Base URL',
+                  hintText: 'http://192.168.1.5:4000',
+                ),
+              ),
+              if (statusText != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  statusText!,
+                  style: AppFonts.monoBadge(
+                    size: 10.5,
+                    color: statusText!.startsWith('ONLINE') ? AppPalette.emeraldDark : AppPalette.coralUrgent,
+                  ),
+                ),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: AppPalette.indigoNavy,
+                foregroundColor: Colors.white,
+              ),
+              onPressed: checking
+                  ? null
+                  : () async {
+                      setDialogState(() {
+                        checking = true;
+                        statusText = null;
+                      });
+                      await ApiService.setBaseUrl(urlCtrl.text);
+                      final health = await ApiService.checkHealth();
+                      if (!ctx.mounted) return;
+                      setDialogState(() {
+                        checking = false;
+                        statusText = health != null
+                            ? 'ONLINE • ${health['memberCount']}/${health['maxCapacity']} members'
+                            : 'OFFLINE • Could not reach server';
+                      });
+                      setState(() {});
+                      widget.onUserUpdated?.call();
+                    },
+              child: Text(checking ? 'Testing...' : 'Save & Test'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
+    final user = ApiService.currentUser;
     return Scaffold(
       backgroundColor: AppPalette.background,
       appBar: AppBar(
@@ -24,7 +262,6 @@ class ProfileScreen extends StatelessWidget {
         padding: const EdgeInsets.all(20),
         child: Column(
           children: [
-            // Student Card
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(24),
@@ -54,11 +291,8 @@ class ProfileScreen extends StatelessWidget {
                         ),
                         child: Center(
                           child: Text(
-                            'MA',
-                            style: AppFonts.brandDisplay(
-                              size: 28,
-                              color: AppPalette.primaryIndigo,
-                            ),
+                            user.initials,
+                            style: AppFonts.brandDisplay(size: 28, color: AppPalette.primaryIndigo),
                           ),
                         ),
                       ),
@@ -77,10 +311,16 @@ class ProfileScreen extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 14),
-                  Text('M. Anishka', style: AppFonts.brandDisplay(size: 22)),
+                  Text(user.fullName, style: AppFonts.brandDisplay(size: 22)),
                   const SizedBox(height: 4),
-                  Text('ROLL NO: 2451-24-737-110', style: AppFonts.monoBadge(size: 12, color: AppPalette.textSecondary)),
-                  const SizedBox(height: 6),
+                  Text('ROLL NO: ${user.rollNumber}', style: AppFonts.monoBadge(size: 12, color: AppPalette.textSecondary)),
+                  const SizedBox(height: 2),
+                  Text(
+                    '${user.department} • Year ${user.year} • ${user.email}',
+                    style: AppFonts.body(size: 11.5, color: AppPalette.textSecondary),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 10),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                     decoration: BoxDecoration(
@@ -100,13 +340,78 @@ class ProfileScreen extends StatelessWidget {
                       ],
                     ),
                   ),
+                  const SizedBox(height: 14),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: _openVerifyAccountDialog,
+                        icon: const Icon(Icons.switch_account_rounded, size: 16),
+                        label: const Text('Switch / Verify ID'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _openServerConfigDialog,
+                        icon: Icon(
+                          ApiService.isOnline ? Icons.cloud_done_rounded : Icons.cloud_off_rounded,
+                          size: 16,
+                          color: ApiService.isOnline ? AppPalette.emeraldDark : AppPalette.coralUrgent,
+                        ),
+                        label: Text(ApiService.isOnline ? 'API Online' : 'Server Setup'),
+                      ),
+                    ],
+                  ),
                 ],
               ),
             ),
 
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
 
-            // Algorithmic TrustScore Breakdown
+            // Enrolled Students List Quick Card
+            InkWell(
+              borderRadius: BorderRadius.circular(22),
+              onTap: () {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const NetworkTreeScreen()),
+                );
+              },
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: AppPalette.indigoSoft,
+                  borderRadius: BorderRadius.circular(22),
+                  border: Border.all(color: AppPalette.primaryIndigo.withValues(alpha: 0.2)),
+                ),
+                child: Row(
+                  children: [
+                    const Icon(Icons.groups_rounded, color: AppPalette.primaryIndigo, size: 26),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Enrolled Students List',
+                            style: AppFonts.cardTitle(size: 14.5, color: AppPalette.indigoNavy),
+                          ),
+                          Text(
+                            'Browse verified MVSR students by department and year.',
+                            style: AppFonts.body(size: 11.5, color: AppPalette.textSecondary),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Icon(Icons.arrow_forward_ios_rounded, size: 16, color: AppPalette.primaryIndigo),
+                  ],
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 16),
+
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(22),
@@ -129,27 +434,26 @@ class ProfileScreen extends StatelessWidget {
                           borderRadius: BorderRadius.circular(12),
                         ),
                         child: Text(
-                          '99% Verified',
+                          '${user.trustScore}% Verified',
                           style: AppFonts.body(size: 12, weight: FontWeight.w700, color: Colors.white),
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 16),
-                  _buildScoreRow('Timely Return Rate', '100% (28/28 returns)', 1.0),
+                  _buildScoreRow('Timely Return Rate', '100% (${user.totalBorrows}/${user.totalBorrows})', 1.0),
                   const SizedBox(height: 12),
-                  _buildScoreRow('Item Condition Audit Match', '99.4% flawless', 0.99),
+                  _buildScoreRow('Item Condition Audit', '99.4% Flawless', 0.99),
                   const SizedBox(height: 12),
-                  _buildScoreRow('Campus Domain Authenticity', '100% verified (@mvsr.edu.in)', 1.0),
+                  _buildScoreRow('Campus Domain Authenticity', '100% (@mvsr.edu.in)', 1.0),
                   const SizedBox(height: 12),
-                  _buildScoreRow('Safe Hub Handover Compliance', '98.5% compliance', 0.98),
+                  _buildScoreRow('Safe Hub Handover Compliance', '98.5% Verified', 0.98),
                 ],
               ),
             ),
 
-            const SizedBox(height: 20),
+            const SizedBox(height: 16),
 
-            // Peer Reviews / Endorsements
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(22),
@@ -188,10 +492,24 @@ class ProfileScreen extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Text(label, style: AppFonts.body(size: 12, color: AppPalette.textPrimary, weight: FontWeight.w600)),
-            Text(value, style: AppFonts.monoBadge(size: 11, color: AppPalette.emeraldDark)),
+            Expanded(
+              child: Text(
+                label,
+                style: AppFonts.body(size: 11.5, color: AppPalette.textPrimary, weight: FontWeight.w600),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Flexible(
+              child: Text(
+                value,
+                style: AppFonts.monoBadge(size: 10.5, color: AppPalette.emeraldDark),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
           ],
         ),
         const SizedBox(height: 6),
